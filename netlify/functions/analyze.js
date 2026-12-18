@@ -119,33 +119,150 @@
 //   }
 // }
 
+// import { GoogleGenerativeAI } from "@google/generative-ai";
+
+// const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+// const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+
+// export async function handler(event) {
+//   const headers = {
+//     "Access-Control-Allow-Origin": "*",
+//     "Access-Control-Allow-Headers": "Content-Type",
+//     "Access-Control-Allow-Methods": "POST, OPTIONS",
+//   };
+
+//   if (event.httpMethod === "OPTIONS") {
+//     return { statusCode: 204, headers };
+//   }
+
+//   if (event.httpMethod !== "POST") {
+//     return {
+//       statusCode: 405,
+//       headers,
+//       body: JSON.stringify({ error: "Method Not Allowed" }),
+//     };
+//   }
+
+//   try {
+//     const { text } = JSON.parse(event.body);
+
+//     const prompt =
+//       `Analyze the following message. Your primary goal is to determine if it is a "Hoax", "Scam", "Online Gambling", or "Safe".
+// You MUST return a single, valid JSON object and nothing else. Do not use markdown formatting like \`\`\`json.
+// The JSON object must have these exact keys: "category", "confidence", "sentiment", "explanation", "risk_indicators", "language".
+
+// - "category": Must be one of "Hoax", "Scam", "Online Gambling", or "Safe".
+// - "confidence": Must be one of "LOW", "MEDIUM", "HIGH".
+// - "sentiment": Must be one of "Positive", "Negative", "Neutral".
+// - "explanation": A 1-2 sentence explanation in the same language as the input text.
+// - "risk_indicators": An array of strings listing warning signs. If the category is "Safe", this MUST be an empty array [].
+// - "language": The detected language name in the same language as the input text.
+
+// Text to analyze:
+// ${text}`.trim();
+
+//     const result = await model.generateContent(prompt);
+//     const response = await result.response;
+//     const rawText = await response.text();
+
+//     let jsonString = rawText.trim();
+//     if (jsonString.startsWith("```")) {
+//       jsonString = jsonString
+//         .replace(/```[a-z]*\n?/gi, "")
+//         .replace(/```$/, "")
+//         .trim();
+//     }
+
+//     // Parse the JSON string from the AI to validate and normalize it.
+//     let data;
+//     try {
+//       data = JSON.parse(jsonString);
+//     } catch (parseError) {
+//       console.error("Failed to parse AI response as JSON:", jsonString);
+//       // Throw an error that will be caught by the main catch block
+//       throw new Error("AI returned data in an invalid format.");
+//     }
+
+//     return {
+//       statusCode: 200,
+//       headers,
+//       // Always stringify the final object to ensure a valid JSON response body.
+//       body: JSON.stringify(data),
+//     };
+//   } catch (error) {
+//     console.error("[❌ Gemini API Error]", error.message);
+//     return {
+//       statusCode: 500,
+//       headers,
+//       body: JSON.stringify({
+//         error: "AI response format error. Please try again later.",
+//       }),
+//     };
+//   }
+// }
+
 import { GoogleGenerativeAI } from "@google/generative-ai";
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
-export async function handler(event) {
+// Fix 3: same limit as the web page (MAX_CHARS in script.js).
+const MAX_CHARS = 1000;
+
+// Fix 6: only these sites may call the function from a browser.
+const ALLOWED_ORIGINS = [
+  "https://wiradp.github.io",
+  "http://localhost:5500",
+  "http://127.0.0.1:5500",
+  "http://localhost:8888",
+];
+
+function buildHeaders(origin) {
   const headers = {
-    "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Headers": "Content-Type",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
+    Vary: "Origin",
   };
+  if (ALLOWED_ORIGINS.includes(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
+}
+
+function jsonResponse(statusCode, headers, payload) {
+  return { statusCode, headers, body: JSON.stringify(payload) };
+}
+
+export async function handler(event) {
+  const origin = (event.headers && event.headers.origin) || "";
+  const headers = buildHeaders(origin);
 
   if (event.httpMethod === "OPTIONS") {
     return { statusCode: 204, headers };
   }
 
   if (event.httpMethod !== "POST") {
-    return {
-      statusCode: 405,
-      headers,
-      body: JSON.stringify({ error: "Method Not Allowed" }),
-    };
+    return jsonResponse(405, headers, { error: "Method Not Allowed" });
+  }
+
+  // Fix 3: validate the input on the server, not only in the browser.
+  let text;
+  try {
+    text = JSON.parse(event.body).text;
+  } catch (e) {
+    return jsonResponse(400, headers, { error: "Invalid JSON body." });
+  }
+  if (typeof text !== "string" || text.trim().length === 0) {
+    return jsonResponse(400, headers, { error: "Text for analysis is required." });
+  }
+  text = text.trim();
+  if (text.length > MAX_CHARS) {
+    return jsonResponse(400, headers, {
+      error: `Text cannot exceed ${MAX_CHARS} characters.`,
+    });
   }
 
   try {
-    const { text } = JSON.parse(event.body);
-
     const prompt =
       `Analyze the following message. Your primary goal is to determine if it is a "Hoax", "Scam", "Online Gambling", or "Safe".
 You MUST return a single, valid JSON object and nothing else. Do not use markdown formatting like \`\`\`json.
@@ -165,6 +282,14 @@ ${text}`.trim();
     const response = await result.response;
     const rawText = await response.text();
 
+    // Fix 5: record which model version actually answered (never log the text or the key).
+    console.log(
+      JSON.stringify({
+        requested_model: "gemini-2.5-flash",
+        model_version: response.modelVersion || "not reported",
+      })
+    );
+
     let jsonString = rawText.trim();
     if (jsonString.startsWith("```")) {
       jsonString = jsonString
@@ -173,30 +298,19 @@ ${text}`.trim();
         .trim();
     }
 
-    // Parse the JSON string from the AI to validate and normalize it.
     let data;
     try {
       data = JSON.parse(jsonString);
     } catch (parseError) {
-      console.error("Failed to parse AI response as JSON:", jsonString);
-      // Throw an error that will be caught by the main catch block
+      console.error("Failed to parse AI response as JSON.");
       throw new Error("AI returned data in an invalid format.");
     }
 
-    return {
-      statusCode: 200,
-      headers,
-      // Always stringify the final object to ensure a valid JSON response body.
-      body: JSON.stringify(data),
-    };
+    return jsonResponse(200, headers, data);
   } catch (error) {
-    console.error("[❌ Gemini API Error]", error.message);
-    return {
-      statusCode: 500,
-      headers,
-      body: JSON.stringify({
-        error: "AI response format error. Please try again later.",
-      }),
-    };
+    console.error("[Gemini API Error]", error.message);
+    return jsonResponse(500, headers, {
+      error: "AI response format error. Please try again later.",
+    });
   }
 }
