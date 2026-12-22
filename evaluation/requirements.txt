@@ -1,0 +1,9 @@
+# Tested on Python 3.10.12 (Linux). Direct dependencies only; transitive packages are not pinned.
+# For a fully frozen environment run `pip freeze > requirements.lock.txt` inside your venv.
+google-genai==2.33.0
+pandas==2.3.3
+numpy==2.2.6
+matplotlib==3.10.9
+python-dotenv==1.2.4
+# Only needed to run chatbot_eval.ipynb in VS Code / Jupyter:
+ipykernel==7.3.0
