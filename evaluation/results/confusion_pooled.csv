@@ -1,0 +1,5 @@
+label,Scam,Online Gambling,Hoax,Safe,INVALID,PARSE_ERROR,API_ERROR
+Scam,69,0,0,3,0,0,0
+Online Gambling,5,55,0,0,0,0,0
+Hoax,0,0,48,0,0,0,0
+Safe,0,0,0,72,0,0,0
