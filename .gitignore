@@ -4,3 +4,9 @@ node_modules/
 .env.local
 # Local Netlify folder
 .netlify
+
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+*.zip
+drafts/
